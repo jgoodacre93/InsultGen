@@ -1,0 +1,1 @@
+{"id": "insult-generator-6592", "lang": "typescript"}
