@@ -21,22 +21,6 @@ export const createMockBattleRound = (overrides: Partial<BattleRound> = {}): Bat
   ...overrides,
 });
 
-export const mockOpenAIResponse = (content: string) => ({
-  ok: true,
-  json: async () => ({
-    choices: [{
-      message: {
-        content: content.trim(),
-      },
-    }],
-  }),
-});
-
-export const mockOpenAIError = (statusText: string = 'Bad Request') => ({
-  ok: false,
-  statusText,
-});
-
 export const createBattleScenario = (rounds: Array<{
   userInsult: string;
   aiInsult: string;

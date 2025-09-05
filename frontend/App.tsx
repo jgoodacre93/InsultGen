@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { Toaster } from './components/ui/toaster';
 import { GeneratorPage } from './pages/GeneratorPage';
 import { FavoritesPage } from './pages/FavoritesPage';
 import { BattlePage } from './pages/BattlePage';
+import { MetricsPage } from './pages/MetricsPage';
 import { Button } from './components/ui/button';
-import { Heart, Swords, Zap, Github } from 'lucide-react';
+import { Heart, Swords, Zap, Github, BarChart3 } from 'lucide-react';
 
 function Navigation() {
   const location = useLocation();
@@ -53,6 +55,17 @@ function Navigation() {
               <Link to="/battle">
                 <Swords className="h-4 w-4 mr-2" />
                 Battle
+              </Link>
+            </Button>
+
+            <Button
+              variant={isActive('/metrics') ? 'default' : 'ghost'}
+              size="sm"
+              asChild
+            >
+              <Link to="/metrics">
+                <BarChart3 className="h-4 w-4 mr-2" />
+                Metrics
               </Link>
             </Button>
           </div>
@@ -118,9 +131,11 @@ export default function App() {
             <Route path="/" element={<GeneratorPage userSession={userSession} />} />
             <Route path="/favorites" element={<FavoritesPage userSession={userSession} />} />
             <Route path="/battle" element={<BattlePage userSession={userSession} />} />
+            <Route path="/metrics" element={<MetricsPage />} />
           </Routes>
         </main>
         <Footer />
+        <Toaster />
       </Router>
     </div>
   );

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { insultDB } from './db';
 import { startBattle, submitInsult, getBattleStatus } from './battle';
-import { createMockBattleSession, createMockBattleRound, mockOpenAIResponse, createBattleScenario } from './test-utils';
+import { createMockBattleSession, createMockBattleRound, createBattleScenario } from './test-utils';
 
 // Mock the database
 vi.mock('./db', () => ({
@@ -12,13 +12,14 @@ vi.mock('./db', () => ({
   },
 }));
 
-// Mock OpenAI secret
-vi.mock('encore.dev/config', () => ({
-  secret: vi.fn(() => () => 'mock-openai-key'),
+// Mock the OpenAI client
+vi.mock('./openai-client', () => ({
+  generateBattleInsult: vi.fn(),
+  determineInsultWinner: vi.fn(),
 }));
 
-// Mock fetch for OpenAI API calls
-global.fetch = vi.fn();
+// Import mocked functions
+import { generateBattleInsult, determineInsultWinner } from './openai-client';
 
 describe('Battle System Integration Tests', () => {
   beforeEach(() => {
@@ -56,7 +57,7 @@ describe('Battle System Integration Tests', () => {
 
       (insultDB.queryRow as any).mockResolvedValueOnce(initialSession);
       (insultDB.exec as any).mockResolvedValueOnce(undefined);
-      (global.fetch as any).mockResolvedValueOnce(mockOpenAIResponse(battleScenario.rounds[0].aiInsult));
+      (generateBattleInsult as any).mockResolvedValueOnce(battleScenario.rounds[0].aiInsult);
 
       const startResult = await startBattle({ userSession });
       
@@ -97,11 +98,11 @@ describe('Battle System Integration Tests', () => {
         (insultDB.exec as any).mockResolvedValue(undefined);
 
         // Mock winner determination
-        (global.fetch as any).mockResolvedValueOnce(mockOpenAIResponse(round.winner));
+        (determineInsultWinner as any).mockResolvedValueOnce(round.winner);
 
         // Mock next AI insult (except for last round)
         if (!isLastRound) {
-          (global.fetch as any).mockResolvedValueOnce(mockOpenAIResponse(battleScenario.rounds[i + 1].aiInsult));
+          (generateBattleInsult as any).mockResolvedValueOnce(battleScenario.rounds[i + 1].aiInsult);
         }
 
         const submitResult = await submitInsult({
@@ -247,12 +248,12 @@ describe('Battle System Integration Tests', () => {
       (insultDB.exec as any).mockResolvedValueOnce(undefined);
       
       // Mock OpenAI failure
-      (global.fetch as any).mockResolvedValueOnce({ ok: false, statusText: 'Service Unavailable' });
+      (generateBattleInsult as any).mockRejectedValueOnce(new Error('OpenAI API error'));
 
       const startResult = await startBattle({ userSession });
       expect(startResult.aiInsult).toBe('Fallback insult from database');
 
-      // Test round submission with winner determination failure
+      // Test round submission with winner determination and next insult generation
       const sessionForRound = createMockBattleSession({
         id: 1,
         userSession,
@@ -265,23 +266,23 @@ describe('Battle System Integration Tests', () => {
 
       (insultDB.queryRow as any)
         .mockResolvedValueOnce(sessionForRound)
-        .mockResolvedValueOnce(currentRound);
+        .mockResolvedValueOnce(currentRound)
+        .mockResolvedValueOnce({ content: 'Next fallback insult' });
       (insultDB.exec as any).mockResolvedValue(undefined);
 
-      // Mock winner determination failure, but next insult generation success
-      (global.fetch as any)
-        .mockResolvedValueOnce({ ok: false, statusText: 'Service Unavailable' })
-        .mockResolvedValueOnce(mockOpenAIResponse('Next AI insult'));
+      // Mock winner determination success
+      (determineInsultWinner as any).mockResolvedValueOnce('tie');
+      
+      // Mock next insult generation failure
+      (generateBattleInsult as any).mockRejectedValueOnce(new Error('OpenAI API error'));
 
       const submitResult = await submitInsult({
         battleSessionId: 1,
         userInsult: 'User insult',
       });
 
-      // Should default to tie when winner determination fails
       expect(submitResult.winner).toBe('tie');
-      expect(submitResult.userScore).toBe(0);
-      expect(submitResult.aiScore).toBe(0);
+      expect(submitResult.aiInsult).toBe('Next fallback insult');
     });
 
     it('should reject operations on non-existent battles', async () => {

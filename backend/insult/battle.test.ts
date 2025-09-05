@@ -12,13 +12,14 @@ vi.mock('./db', () => ({
   },
 }));
 
-// Mock OpenAI secret
-vi.mock('encore.dev/config', () => ({
-  secret: vi.fn(() => () => 'mock-openai-key'),
+// Mock the OpenAI client
+vi.mock('./openai-client', () => ({
+  generateBattleInsult: vi.fn(),
+  determineInsultWinner: vi.fn(),
 }));
 
-// Mock fetch for OpenAI API calls
-global.fetch = vi.fn();
+// Import mocked functions
+import { generateBattleInsult, determineInsultWinner } from './openai-client';
 
 describe('Battle System', () => {
   beforeEach(() => {
@@ -50,17 +51,8 @@ describe('Battle System', () => {
       // Mock database insert for first round
       (insultDB.exec as any).mockResolvedValueOnce(undefined);
 
-      // Mock OpenAI API response
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: mockAiInsult,
-            },
-          }],
-        }),
-      });
+      // Mock OpenAI client
+      (generateBattleInsult as any).mockResolvedValueOnce(mockAiInsult);
 
       const result = await startBattle({
         userSession: 'test-user-123',
@@ -110,11 +102,8 @@ describe('Battle System', () => {
       // Mock database insert for first round
       (insultDB.exec as any).mockResolvedValueOnce(undefined);
 
-      // Mock OpenAI API failure
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: false,
-        statusText: 'Bad Request',
-      });
+      // Mock OpenAI client failure
+      (generateBattleInsult as any).mockRejectedValueOnce(new Error('OpenAI API error'));
 
       const result = await startBattle({
         userSession: 'test-user-123',
@@ -152,29 +141,11 @@ describe('Battle System', () => {
     });
 
     it('should handle user winning a round', async () => {
-      // Mock OpenAI determining user wins
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: 'user',
-            },
-          }],
-        }),
-      });
+      // Mock winner determination
+      (determineInsultWinner as any).mockResolvedValueOnce('user');
 
       // Mock AI generating next insult
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: "Your comebacks are weaker than your WiFi signal.",
-            },
-          }],
-        }),
-      });
+      (generateBattleInsult as any).mockResolvedValueOnce("Your comebacks are weaker than your WiFi signal.");
 
       const result = await submitInsult({
         battleSessionId: 1,
@@ -201,29 +172,11 @@ describe('Battle System', () => {
     });
 
     it('should handle AI winning a round', async () => {
-      // Mock OpenAI determining AI wins
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: 'ai',
-            },
-          }],
-        }),
-      });
+      // Mock winner determination
+      (determineInsultWinner as any).mockResolvedValueOnce('ai');
 
       // Mock AI generating next insult
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: "Nice try, but I've heard better comebacks from a broken echo.",
-            },
-          }],
-        }),
-      });
+      (generateBattleInsult as any).mockResolvedValueOnce("Nice try, but I've heard better comebacks from a broken echo.");
 
       const result = await submitInsult({
         battleSessionId: 1,
@@ -249,29 +202,11 @@ describe('Battle System', () => {
     });
 
     it('should handle a tie round', async () => {
-      // Mock OpenAI determining tie
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: 'tie',
-            },
-          }],
-        }),
-      });
+      // Mock winner determination
+      (determineInsultWinner as any).mockResolvedValueOnce('tie');
 
       // Mock AI generating next insult
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: "We're both terrible at this, aren't we?",
-            },
-          }],
-        }),
-      });
+      (generateBattleInsult as any).mockResolvedValueOnce("We're both terrible at this, aren't we?");
 
       const result = await submitInsult({
         battleSessionId: 1,
@@ -309,17 +244,8 @@ describe('Battle System', () => {
         .mockResolvedValueOnce(finalRoundSession)
         .mockResolvedValueOnce(mockCurrentRound);
 
-      // Mock OpenAI determining user wins final round
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: 'user',
-            },
-          }],
-        }),
-      });
+      // Mock winner determination
+      (determineInsultWinner as any).mockResolvedValueOnce('user');
 
       const result = await submitInsult({
         battleSessionId: 1,
@@ -348,24 +274,18 @@ describe('Battle System', () => {
       expect(insultDB.exec).toHaveBeenCalledTimes(2); // Only round update and session update
     });
 
-    it('should default to tie if winner determination fails', async () => {
-      // Mock OpenAI API failure for winner determination
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: false,
-        statusText: 'Service Unavailable',
-      });
+    it('should use fallback if next insult generation fails', async () => {
+      // Mock winner determination
+      (determineInsultWinner as any).mockResolvedValueOnce('tie');
 
-      // Mock AI generating next insult
-      (global.fetch as any).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          choices: [{
-            message: {
-              content: "Even my error handling is better than your jokes.",
-            },
-          }],
-        }),
-      });
+      // Mock fallback insult from database
+      (insultDB.queryRow as any)
+        .mockResolvedValueOnce(mockSession)
+        .mockResolvedValueOnce(mockCurrentRound)
+        .mockResolvedValueOnce({ content: "Fallback insult from database" });
+
+      // Mock AI generating next insult failure
+      (generateBattleInsult as any).mockRejectedValueOnce(new Error('OpenAI API error'));
 
       const result = await submitInsult({
         battleSessionId: 1,
@@ -373,8 +293,7 @@ describe('Battle System', () => {
       });
 
       expect(result.winner).toBe('tie');
-      expect(result.userScore).toBe(0);
-      expect(result.aiScore).toBe(0);
+      expect(result.aiInsult).toBe("Fallback insult from database");
     });
 
     it('should throw error for non-existent battle session', async () => {
@@ -538,28 +457,10 @@ describe('Battle System', () => {
         (insultDB.exec as any).mockResolvedValue(undefined);
 
         // Mock winner determination
-        (global.fetch as any).mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({
-            choices: [{
-              message: {
-                content: testCase.winner,
-              },
-            }],
-          }),
-        });
+        (determineInsultWinner as any).mockResolvedValueOnce(testCase.winner);
 
         // Mock next AI insult
-        (global.fetch as any).mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({
-            choices: [{
-              message: {
-                content: "Next AI insult",
-              },
-            }],
-          }),
-        });
+        (generateBattleInsult as any).mockResolvedValueOnce("Next AI insult");
 
         const result = await submitInsult({
           battleSessionId: 1,
@@ -600,29 +501,11 @@ describe('Battle System', () => {
         (insultDB.exec as any).mockResolvedValue(undefined);
 
         // Mock winner determination
-        (global.fetch as any).mockResolvedValueOnce({
-          ok: true,
-          json: async () => ({
-            choices: [{
-              message: {
-                content: 'tie',
-              },
-            }],
-          }),
-        });
+        (determineInsultWinner as any).mockResolvedValueOnce('tie');
 
         if (round < 5) {
           // Mock next AI insult for rounds 1-4
-          (global.fetch as any).mockResolvedValueOnce({
-            ok: true,
-            json: async () => ({
-              choices: [{
-                message: {
-                  content: `AI insult round ${round + 1}`,
-                },
-              }],
-            }),
-          });
+          (generateBattleInsult as any).mockResolvedValueOnce(`AI insult round ${round + 1}`);
         }
 
         const result = await submitInsult({
